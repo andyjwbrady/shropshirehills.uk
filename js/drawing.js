@@ -6,13 +6,16 @@ const NS = "http://www.w3.org/2000/svg";
 const wide = matchMedia("(min-width: 560px) and (min-aspect-ratio: 1/1)");
 let ids = 0;
 
+// index.html stamps its files with a version (?v=…), so nobody gets a new page with old files. The hills take the same one.
+const STAMP = (document.currentScript?.src.match(/\?.*$/) || [""])[0];
+
 /* Drawings and models arrive as little scripts, each calling put() with its contents. fetch() would
    be tidier, but browsers block it when the page is opened straight from a folder. */
 const files = {}, arrived = {};
 window.put = (path, text) => { arrived[path] = text; };
 const load = path => (files[path] ||= new Promise((yes, no) => {
   const s = document.createElement("script");
-  s.src = path.replace(/\.\w+$/, ".js");
+  s.src = path.replace(/\.\w+$/, ".js") + STAMP;
   s.onload = () => { s.remove(); path in arrived ? yes(arrived[path].replace(/<desc>.*?<\/desc>/, "")) : no(new Error(path)); };
   s.onerror = () => { s.remove(); no(new Error(path)); };
   document.head.append(s);

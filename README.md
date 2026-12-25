@@ -46,6 +46,11 @@ renaming a hill or view stops old links working. They get told, and can play a f
 `fly(true)` in `js/model.js`. `wayUp` finds a route from a low edge of the block to the summit that goes round the steepest ground, and the
 pace drops on the climbs. What the runner says comes from the real gradient (`ran` in `js/game.js`).
 
+## Every time you change something
+
+Change the version on the end of the file names in `index.html` (`?v=…`), all of them to the same new thing. Browsers keep old copies for a
+while, and a new page with old styling loses buttons. It happened.
+
 ## Adding a hill
 
 1. Add it to `data/hills.js`. If it's in `OTHERS`, take it out of there.
