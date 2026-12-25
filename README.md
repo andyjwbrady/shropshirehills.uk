@@ -29,7 +29,7 @@ A terrain atlas. The block of land is the only loud thing on the page, so keep e
 - In Skyline, ruled lines are distance and the ticks are compass bearings.
 - `--ground` in `css/style.css` is what each block stands on. The 3D reads it, so it must be six-digit hex.
 - The wordmark is cut to the skyline of the Wrekin from Cressage (`tools/make_mark.py`).
-- `assets/social.png` is a screenshot of the homepage at 1200 x 630 with the controls hidden.
+- `assets/social.jpg` is the picture people see when the link is shared. Keep it well under 300 KB or WhatsApp may ignore it. It's a screenshot of the homepage at 1200 x 630 with the controls hidden.
 
 ## Challenges
 
