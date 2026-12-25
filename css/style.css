@@ -108,11 +108,15 @@ button { cursor: pointer; }
 .turns button { padding: 0; }
 .zooms button:disabled { color: var(--soft); opacity: .5; }
 @media (max-width: 559px) { .zooms { display: none; } }      /* no room, and phones can pinch */
-.heli { position: absolute; z-index: 2; right: 8px; bottom: 66px; width: 44px; height: 44px; padding: 0; border: 1px solid var(--ink); background: var(--paper); font-weight: 600; line-height: 1; }
-.heli svg { display: block; width: 32px; height: 24px; margin: auto; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
-.heli span { display: none; }
-@media (hover: hover) { .heli:hover { background: var(--table); } }
-.flying .heli { background: var(--ink); color: var(--paper); }
+.rides { position: absolute; z-index: 2; right: 8px; bottom: 66px; display: grid; gap: 6px; }
+.rides button { width: 44px; height: 44px; padding: 0; border: 1px solid var(--ink); background: var(--paper); font-weight: 600; line-height: 1; }
+.rides svg { display: block; width: 32px; height: 24px; margin: auto; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.rides span { display: none; }
+@media (hover: hover) { .rides button:hover { background: var(--table); } }
+.flying:not(.running) #heli, .running #runner { background: var(--ink); color: var(--paper); }
+.flying:not(.running) #runner, .running #heli { display: none; }
+.moan { position: absolute; z-index: 1; top: 10px; left: 10px; display: grid; gap: 4px; padding: 8px 11px; background: var(--paper); border: 1px solid var(--ink); font-size: 1rem; line-height: 1.15; pointer-events: none; }
+.moan span { color: var(--soft); font-size: .9375rem; }
 .flying .compass button { background: var(--paper); border: 1px solid var(--ink); }
 .touch, .near #size, .flying #size { display: none; }
 @media (pointer: coarse) { .touch { display: inline; } .mouse { display: none; } }
@@ -277,7 +281,9 @@ dialog p + p { margin-top: 10px; }
   .compass { right: 20px; bottom: 18px; font-size: 1rem; }
   #size { top: auto; left: auto; right: 82px; bottom: 38px; font-size: 1rem; }
   .pin { font-size: 1.1875rem; padding: 6px 8px; }
-  .heli { right: 20px; bottom: 82px; width: 50px; }
+  .rides { right: 20px; bottom: 82px; }
+  .rides button { width: 50px; }
+  .moan { top: 20px; left: 24px; font-size: 1.125rem; }
   .scene { inset: 12% 0 116px; }
   .skyline::after { height: 90px; }
   .bearings { bottom: 90px; font-size: 14px; }
@@ -307,9 +313,10 @@ dialog p + p { margin-top: 10px; }
 }
 @media (min-width: 560px) and (max-width: 1020px) and (min-aspect-ratio: 1/1) { .panel { padding-inline: 20px; } .hint { font-size: .9375rem; gap: 8px; } #size { display: none; } }
 @media (min-width: 1021px) and (min-height: 560px) and (min-aspect-ratio: 1/1) {
-  .heli { top: 20px; right: 24px; bottom: auto; width: auto; padding: 0 16px 0 12px; display: flex; align-items: center; gap: 9px; }
-  .heli span { display: inline; }
-  .heli[hidden] { display: none; }
+  .rides { top: 20px; right: 24px; bottom: auto; }
+  .rides button { width: auto; padding: 0 16px 0 12px; display: flex; align-items: center; gap: 9px; }
+  .rides svg { margin: 0; }
+  .rides span { display: inline; }
 }
 /* Phones and tablets held upright stay in one column, however wide */
 @media (min-width: 600px) and (max-aspect-ratio: 1/1) {
@@ -330,6 +337,8 @@ dialog p + p { margin-top: 10px; }
   .block { margin-left: 0; }
   .mark { width: 150px !important; }
   .panel { padding: 12px 20px 20px !important; }
+  .rides { bottom: 74px; }
+  .zooms { display: none; }
   .names button { min-height: 44px; padding-block: 9px; font-size: 1.0625rem; }
   .reveal h2 { font-size: 2.25rem; margin: 2px 0 10px; }
   .home h1 { font-size: 2.5rem; }

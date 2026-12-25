@@ -41,6 +41,11 @@ renaming a hill or view stops old links working. They get told, and can play a f
 `fly` in `js/model.js`. The camera leaves the block, circles the summit once, climbs over the top and comes back to wherever it left from.
 `FLIGHT` is the route: how far out and how high, by time. It keeps clear of the ground by itself. The shadow it casts is in the right place for the sun.
 
+## The fell runner
+
+`fly(true)` in `js/model.js`. `wayUp` finds a route from a low edge of the block to the summit that goes round the steepest ground, and the
+pace drops on the climbs. What the runner says comes from the real gradient (`ran` in `js/game.js`).
+
 ## Adding a hill
 
 1. Add it to `data/hills.js`. If it's in `OTHERS`, take it out of there.

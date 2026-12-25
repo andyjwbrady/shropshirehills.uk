@@ -17,6 +17,7 @@ const rad = Math.PI / 180;
 // The helicopter's route: when (0 to 1), how far from the summit, how high above it. In half-widths of the block
 const FLIGHT = [[0, 1.5, 0.9], [0.22, 0.86, 0.34], [0.45, 0.56, 0.22], [0.66, 0.62, 0.36], [0.86, 0.12, 1.9], [1, 0.1, 2.05]], FLIGHT_TIME = 17000;
 const ease = k => { k = Math.min(1, Math.max(0, k)); return k * k * (3 - 2 * k); };
+const RUN_TIME = 21000, RUN = 0.68, TURN = 0.92;      // the fell runner: all of it, then when they reach the top and when they've seen the view
 /** A smooth run through one column of the route. */
 function along(t, column) {
   const i = Math.max(0, FLIGHT.findIndex(f => f[0] >= t) - 1), [a, b] = [FLIGHT[i], FLIGHT[i + 1]], wide = b[0] - a[0], k = (t - a[0]) / wide;
@@ -191,9 +192,10 @@ function build(land, stretch, cells) {
  *  `pin` is a label for the summit, shown once it's been surveyed. `flags` are { x, y, el } in metres
  *  from the middle, each an element to keep in place. `turned` hears about every move.
  *  `zooms` lets people pinch, scroll or press + and - to get closer. The summit comes to the middle as they do.
- *  `flown` hears when the helicopter takes off (true) and lands (false).
+ *  `flown` hears when the helicopter takes off (true) and lands (false), and the same for the fell runner.
+ *  `ran` hears how the run's going: { slope, climbed, top }.
  *  `margin` is [top, side, bottom] in pixels, kept clear of the block. */
-function makeModel(canvas, plate, { pin, flags = [], lost, turned, stretch: STRETCH = 2.5, gap, cells = 220, view = 27, wild = 1, margin = [20, 16, 20], idles = false, level = false, zooms = false, flown }) {
+function makeModel(canvas, plate, { pin, flags = [], lost, turned, stretch: STRETCH = 2.5, gap, cells = 220, view = 27, wild = 1, margin = [20, 16, 20], idles = false, level = false, zooms = false, flown, ran }) {
   const gl = canvas.getContext("webgl2", { antialias: true, alpha: false });
   if (!gl) return null;
   const program = gl.createProgram();
@@ -260,7 +262,7 @@ function makeModel(canvas, plate, { pin, flags = [], lost, turned, stretch: STRE
     gl.clearColor(...paper, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const eye = camera(W, H, scale, x0, y0);
     gl.uniformMatrix4fv(u.camera, false, eye.matrix);
-    gl.uniform4f(u.shadow, ...(trip ? shadowOf(eye) : [0, 0, 0, 0])); gl.uniform2f(u.nose, trip?.nose[0] || 0, trip?.nose[1] || 1);
+    gl.uniform4f(u.shadow, ...(trip && !trip.route ? shadowOf(eye) : [0, 0, 0, 0])); gl.uniform2f(u.nose, trip?.nose[0] || 0, trip?.nose[1] || 1);
     gl.uniform1f(u.radius, mesh.R); gl.uniform1f(u.side, mesh.S); gl.uniform1f(u.grow, grow);
     gl.uniform1f(u.stretch, STRETCH); gl.uniform1f(u.low, mesh.low); gl.uniform1f(u.high, mesh.high); gl.uniform1f(u.wild, wild);
     gl.uniform1f(u.map, Math.min(1, Math.max(0, (eye.pitch - 40) / 35))); gl.uniform3f(u.sun, ...sunward); gl.uniform3f(u.paper, ...paper);
@@ -312,10 +314,11 @@ function makeModel(canvas, plate, { pin, flags = [], lost, turned, stretch: STRE
     const far = mesh.R / DEPTH, b = bearing * rad, t = tilt * rad, S = mesh.S;
     let from = [-far * Math.sin(b) * Math.cos(t), -far * Math.cos(b) * Math.cos(t), far * Math.sin(t)], to = [0, 0, 0], lens = scale * far, roll = 0;
     if (trip) {
-      const m = trip.up, f = fix(trip.t);
+      const m = trip.up, f = trip.route ? stride(trip.t) : fix(trip.t);
       from = from.map((v, i) => mix(v, f.from[i], m)); to = to.map((v, i) => mix(v, f.to[i], m));
-      lens = Math.exp(mix(Math.log(lens), Math.log(Math.max(W, H * 1.15) * 0.8), m)); x0 = mix(x0, W / 2, m); y0 = mix(y0, H / 2, m); roll = f.roll * m;
+      lens = Math.exp(mix(Math.log(lens), Math.log(Math.max(W, H * 1.15) * (trip.route ? 0.66 : 0.8)), m)); x0 = mix(x0, W / 2, m); y0 = mix(y0, H / 2, m); roll = f.roll * m;
       trip.nose = f.nose;
+      if (trip.route) from[2] = Math.max(from[2], ground(from[0], from[1]) + mesh.S * 0.03);
     }
     const d = to.map((v, i) => v - from[i]), l = Math.hypot(...d), F = d.map(v => v / l), flatly = Math.hypot(F[0], F[1]) || 1e-6;
     const R0 = [F[1] / flatly, -F[0] / flatly, 0], U0 = [-F[2] * F[0] / flatly, -F[2] * F[1] / flatly, flatly], c = Math.cos(roll), s = Math.sin(roll);
@@ -346,23 +349,78 @@ function makeModel(canvas, plate, { pin, flags = [], lost, turned, stretch: STRE
     }
     return [0, 0, 0, 0];
   }
-  function fly() {
+  /* ---- the fell runner ---- */
+  /** A sensible way up: from a low edge of the block to the summit, going round the worst of it. */
+  function wayUp() {
+    const S = mesh.S, n = 57, at = i => (i / (n - 1) * 2 - 1) * 0.93 * S, size = n * n, h = new Float64Array(size), cost = new Float64Array(size).fill(Infinity), next = new Int32Array(size).fill(-1), done = new Uint8Array(size);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) h[j * n + i] = mesh.at(at(i), at(j));
+    const near = v => Math.round((v / (0.93 * S) + 1) / 2 * (n - 1));
+    let top = near(mesh.top[1]) * n + near(mesh.top[0]);
+    for (let turn = 0; turn < 3; turn++) for (const d of [1, -1, n, -n, n + 1, n - 1, 1 - n, -n - 1]) if (h[top + d] > h[top]) top += d;      // the grid's own top, nearby
+    cost[top] = 0;
+    const steps = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1], [2, 1], [2, -1], [-2, 1], [-2, -1], [1, 2], [1, -2], [-1, 2], [-1, -2]], cell = at(1) - at(0);
+    for (;;) {
+      let k = -1; for (let q = 0; q < size; q++) if (!done[q] && cost[q] < Infinity && (k < 0 || cost[q] < cost[k])) k = q;
+      if (k < 0) break;
+      done[k] = 1;
+      const i = k % n, j = (k - i) / n;
+      for (const [a, b] of steps) {
+        const x = i + a, y = j + b, q = y * n + x; if (x < 0 || y < 0 || x >= n || y >= n || done[q]) continue;
+        const far = Math.hypot(a, b) * cell, slope = (h[q] - h[k]) / far, c = cost[k] + far * (1 + 16 * slope * slope);
+        if (c < cost[q]) { cost[q] = c; next[q] = k; }
+      }
+    }
+    const rim = [...cost.keys()].filter(q => { const i = q % n, j = (q - i) / n; return !i || !j || i === n - 1 || j === n - 1; }).sort((a, b) => h[a] - h[b]);
+    const from = rim.slice(0, rim.length >> 2).reduce((a, b) => cost[b] < cost[a] ? b : a);
+    const path = []; for (let q = from; q >= 0; q = next[q]) path.push([at(q % n), at((q - q % n) / n)]);
+    return path;
+  }
+  /** Bunched-up numbers smoothed out, ends left where they are. */
+  const soften = (list, wide) => list.map((_, i) => { const r = Math.min(wide, i, list.length - 1 - i); let sum = 0, all = 0; for (let k = -r; k <= r; k++) { const w = 1 + r - Math.abs(k); sum += list[i + k] * w; all += w; } return sum / all; });
+  function planRun() {
+    const S = mesh.S, path = wayUp(), M = 240, far = [0];
+    path.forEach((p, i) => { if (i) far.push(far[i - 1] + Math.hypot(p[0] - path[i - 1][0], p[1] - path[i - 1][1])); });
+    const long = far[far.length - 1], spot = d => { let i = 1; while (i < far.length - 1 && far[i] < d) i++; const k = Math.min(1, (d - far[i - 1]) / (far[i] - far[i - 1])); return path[i - 1].map((v, c) => mix(v, path[i][c], k)); };
+    let pts = Array.from({ length: M + 1 }, (_, i) => spot(long * i / M));
+    const x = soften(pts.map(p => p[0]), 16), y = soften(pts.map(p => p[1]), 16), h = x.map((_, i) => mesh.at(x[i], y[i]));
+    const step = i => Math.hypot(x[i] - x[i - 1], y[i] - y[i - 1]) || 1e-6, slope = soften(h.map((_, i) => i ? (h[i] - h[i - 1]) / step(i) : (h[1] - h[0]) / step(1)), 6);
+    // Slower where it's steep (Tobler's rule for walkers), but never at a standstill
+    const when = [0]; for (let i = 1; i <= M; i++) when.push(when[i - 1] + step(i) / Math.max(0.3, Math.exp(-3.5 * Math.abs(slope[i] + 0.05))));
+    const z = soften(x.map((_, i) => ground(x[i], y[i])), 5), ahead = 26;
+    const hx = soften(x.map((_, i) => i + ahead <= M ? x[i + ahead] - x[i] : x[M] - x[M - ahead]), 10), hy = soften(y.map((_, i) => i + ahead <= M ? y[i + ahead] - y[i] : y[M] - y[M - ahead]), 10);
+    const lift = soften(z.map((_, i) => i + ahead <= M ? (z[i + ahead] - z[i]) / (Math.hypot(x[i + ahead] - x[i], y[i + ahead] - y[i]) || 1) : 0), 14).map(v => Math.max(-0.45, Math.min(0.55, v * 0.8 - 0.17)));
+    let up = 0; const climbed = h.map((v, i) => up += i ? Math.max(0, v - h[i - 1]) : 0);
+    return { x, y, z, hx, hy, lift, slope, climbed, when: when.map(v => v / when[M]), M };
+  }
+  /** Where the runner is, and which way they're looking. */
+  function stride(t) {
+    const S = mesh.S, r = trip.route, u = Math.min(1, t / RUN); let i = 1; while (i < r.M && r.when[i] < u) i++;
+    const k = Math.min(1, Math.max(0, (u - r.when[i - 1]) / (r.when[i] - r.when[i - 1] || 1))), get = a => mix(a[i - 1], a[i], k), l = Math.hypot(get(r.hx), get(r.hy)) || 1;
+    const swing = 2 * Math.PI * ease((t - RUN) / (TURN - RUN)), c = Math.cos(swing), s = Math.sin(swing), a = get(r.hx) / l, b = get(r.hy) / l, hx = a * c + b * s, hy = b * c - a * s;
+    const beat = still.matches ? 0 : 1 - ease((t - RUN + 0.03) / 0.03), foot = t * RUN_TIME / 1000 * Math.PI * 2.7, high = S * (0.05 + 0.05 * ease((t - RUN) / 0.1)), tall = mix(get(r.lift), -0.24, ease((t - RUN + 0.1) / 0.14));
+    trip.now = { slope: get(r.slope), climbed: get(r.climbed), top: t >= RUN - 0.01 };
+    const from = [get(r.x), get(r.y), get(r.z) + high + Math.abs(Math.sin(foot)) * S * 0.0045 * beat];
+    return { from, to: [from[0] + hx * S * 0.5, from[1] + hy * S * 0.5, from[2] + tall * S * 0.5], nose: [hx, hy], roll: Math.sin(foot) * 0.007 * beat };
+  }
+  function fly(onFoot = false) {
     if (!mesh || !open || trip) return;
     cancelAnimationFrame(glide); cancelAnimationFrame(pulling); spin = 0; idle = gliding = false; grow = 1; if (surveyed) surveyed = 1;
-    const S = mesh.S, over = mesh.top.map(v => v * 0.75), started = performance.now();
-    trip = { t: 0, up: 0, over, away: bearing, nose: [0, 1], floor: [0], top: ground(...mesh.top) };
+    const time = onFoot ? RUN_TIME : FLIGHT_TIME, S = mesh.S, over = mesh.top.map(v => v * 0.75), started = performance.now();
+    trip = { t: 0, up: 0, over, away: bearing, nose: [0, 1], floor: [0], top: ground(...mesh.top), route: onFoot ? planRun() : null };
     // Height to keep above, all the way round, with the bumps taken out
+    if (!onFoot) {
     const raw = Array.from({ length: 121 }, (_, i) => { const { from: [x, y] } = fix(i / 120); let h = 0; for (let k = 0; k < 9; k++) h = Math.max(h, ground(x + (k % 3 - 1) * S * 0.12, y + (Math.floor(k / 3) - 1) * S * 0.12)); return h + S * 0.14; });
     const high = raw.map((_, i) => Math.max(...raw.slice(Math.max(0, i - 7), i + 8)));
     trip.floor = high.map((_, i) => { const near = high.slice(Math.max(0, i - 7), i + 8); return near.reduce((a, b) => a + b) / near.length; });
-    flown?.(true);
+    }
+    flown?.(true, onFoot);
     const mine = trip, step = now => {
       if (trip !== mine) return;
-      const gone = Math.max(0, now - started); mine.t = Math.min(1, gone / FLIGHT_TIME);
-      if (mine.t > 0.9) land(1700);
+      const gone = Math.max(0, now - started); mine.t = Math.min(1, gone / time);
+      if (mine.t > (onFoot ? TURN + 0.01 : 0.9)) land(1700);
       mine.up = mine.down ? mine.was * (1 - ease((now - mine.down) / mine.ms)) : ease(gone / 2600);
       if (mine.down && now - mine.down >= mine.ms) { trip = null; flown?.(false); draw(); return; }
-      draw(); requestAnimationFrame(step);
+      draw(); if (mine.now) ran?.(mine.now); requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
   }
@@ -489,7 +547,7 @@ function makeModel(canvas, plate, { pin, flags = [], lost, turned, stretch: STRE
     survey: to => { const near = zoom; land(); grow = 1; cancelAnimationFrame(pulling); pinch = null; return go(to, Math.min(Math.max(tilt, 20), 34), 1500, k => { surveyed = k; zoom = 1 + (near - 1) * (1 - k) ** 3; }); },
     /** Already answered. */
     known() { surveyed = 1; draw(); },
-    pull, fly, land: () => land(),
+    pull, fly: () => fly(), run: () => fly(true), land: () => land(),
     get flying() { return !!trip; },
     turn: by => go(bearing + by, tilt, 420),
     face: (to, up = tilt) => go(to, up, 700),

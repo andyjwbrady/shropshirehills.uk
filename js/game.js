@@ -96,7 +96,7 @@ function mark(name) {
   const drawn = name === "skyline";
   $("tools").hidden = model === null;
   $("skyline").hidden = !drawn;
-  $("model").hidden = $("compass").hidden = $("size").hidden = $("turns").hidden = $("zooms").hidden = $("heli").hidden = drawn || !model;
+  $("model").hidden = $("compass").hidden = $("size").hidden = $("turns").hidden = $("zooms").hidden = $("rides").hidden = drawn || !model;
   if (drawn) { $("pin").hidden = true; $("tip").hidden = true; }
 }
 function lookAt(name) {
@@ -117,11 +117,22 @@ steer("right", m => m.turn(-45));
 steer("north", m => m.face(0));
 steer("in", m => m.pull(1.5));
 steer("out", m => m.pull(1 / 1.5));
-$("heli").addEventListener("click", () => { if (!model) return; handled = true; $("tip").hidden = true; model.flying ? model.land() : model.fly(); });
-function flown(up) {
+for (const [id, go] of [["heli", "fly"], ["runner", "run"]]) $(id).addEventListener("click", () => { if (!model) return; handled = true; $("tip").hidden = true; model.flying ? model.land() : model[go](); });
+function flown(up, onFoot) {
   $("stage").classList.toggle("flying", up);
+  $("stage").classList.toggle("running", up && !!onFoot);
   $("heli").setAttribute("aria-label", up ? "Land the helicopter" : "Helicopter tour");
   $("heli-word").textContent = up ? "Land" : "Helicopter";
+  $("runner").setAttribute("aria-label", up ? "Stop running" : "Run up it");
+  $("runner-word").textContent = up ? "Stop" : "Fell runner";
+  said = ""; saidAt = 0; $("moan").hidden = true;
+}
+/** What the runner has to say about it. It's the real gradient. */
+let said = "", saidAt = 0;
+function ran({ slope, climbed, top }) {
+  const now = performance.now(), say = top ? "The top. Act casual." : !said ? "Off we go." : slope < -0.05 ? "Downhill. Enjoy it." : slope < 0.1 ? "Nice and runnable." : slope < 0.2 ? "Legs have noticed." : slope < 0.33 ? "Hands on knees." : "This is just climbing.";
+  if (say !== said && (top || now - saidAt > 2200)) { said = say; saidAt = now; $("moan-words").textContent = say; $("moan").hidden = false; }
+  $("moan-up").textContent = `${Math.round(climbed)} m climbed`;
 }
 
 /** The block has moved: keep the arrow and the buttons honest. */
@@ -141,7 +152,7 @@ async function showBlock(view, done) {
   try { land = await landOf(view.hill); } catch { land = null; }
   await new Promise(done => setTimeout(done, 30));                // let the page change first: cutting the block takes a moment
   if (here !== at || $("game").hidden) return;
-  if (land && model === undefined) model = makeModel($("model"), $("stage"), { pin: $("pin"), zooms: true, flown, turned, margin, lost: dropModel });
+  if (land && model === undefined) model = makeModel($("model"), $("stage"), { pin: $("pin"), zooms: true, flown, ran, turned, margin, lost: dropModel });
   if (!land || !model) return lookAt("skyline");
   mark("model");
   model.start(land, view.bearing);
